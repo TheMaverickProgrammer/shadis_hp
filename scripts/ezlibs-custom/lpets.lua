@@ -273,6 +273,7 @@ end
 local PET_VISUALS = {
   mettaur  = { name = "Mettaur",  texture = "mettaur.png",  animation = "mettaur.animation",  texture_r2 = "mettaur-r2.png",  texture_r3 = "mettaur-r3.png" },
   meddy    = { name = "Meddy",    texture = "meddy.png",    animation = "meddy.animation",    texture_r2 = "meddy-r2.png",    texture_r3 = "meddy-r3.png" },
+  santamettaur = { name = "Santa Mettaur", texture = "santamettaur.png", animation = "santamettaur.animation", },
   ratty    = { name = "Ratty",    texture = "ratty.png",    animation = "ratty.animation",    texture_r2 = "ratty-r2.png",    texture_r3 = "ratty-r3.png" },
   spooky   = { name = "Spooky",   texture = "spooky.png",   animation = "spooky.animation",   texture_r2 = "spooky-r2.png",   texture_r3 = "spooky-r3.png" },
   swordy   = { name = "Swordy",   texture = "swordy.png",   animation = "swordy.animation",   texture_r2 = "swordy-r2.png",   texture_r3 = "swordy-r3.png" },

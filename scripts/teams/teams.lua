@@ -585,9 +585,129 @@ local function _grant_decor_owned(pid, id, qty, label)
   end
 end
 
+-- Grant fixed and randomized virus pet rewards
+local function _grant_pet_rewards(pid, spec)
+  local rewards = {}
+
+  -- Collect guaranteed pets
+  for _, entry in ipairs(spec.pets or {}) do
+    rewards[#rewards + 1] = entry
+  end
+
+  -- Roll randomized pets
+  if spec.pet_pool and #spec.pet_pool > 0 then
+    local rolls = math.max(1,
+      math.floor(tonumber(spec.pet_rolls) or 1))
+
+    for i = 1, rolls do
+      local pick = _pick_weighted(spec.pet_pool)
+
+      if not pick then
+        print("[teams] Failed to roll pet reward.")
+        Net.message_player(pid, "Couldn't roll pet reward.")
+        return false
+      end
+
+      rewards[#rewards + 1] = pick
+    end
+  end
+
+  if #rewards == 0 then
+    return true
+  end
+
+  -- Lazy require to avoid a circular dependency
+  local ok, Pets = pcall(require, 'scripts/ezlibs-custom/pets')
+
+  if not ok or not Pets or not Pets.grant_owned_pet then
+    print("[teams] Pet system unavailable.")
+    Net.message_player(pid, "Pet rewards are currently unavailable.")
+    return false
+  end
+
+  -- Validate all reward entries before granting anything
+  for _, entry in ipairs(rewards) do
+    if type(entry) ~= "table"
+      or type(entry.id) ~= "string"
+      or not entry.id:match("^pet_.+") then
+
+      print("[teams] Invalid pet reward configuration.")
+      Net.message_player(pid, "Invalid pet reward configuration.")
+      return false
+    end
+  end
+
+  local granted = {}
+  local messages = {}
+
+  for _, entry in ipairs(rewards) do
+    local id = entry.id
+    local qty = math.max(1,
+      math.floor(tonumber(entry.qty or entry.amount) or 1))
+
+    local success, created = pcall(
+      Pets.grant_owned_pet, pid, id, qty
+    )
+
+    -- Keep track of created pets in case a later grant fails
+    if success and type(created) == "table" then
+      for _, pet in ipairs(created) do
+        granted[#granted + 1] = pet.uid
+      end
+    end
+
+    if not success
+      or type(created) ~= "table"
+      or #created ~= qty then
+
+      -- Undo previously successful grants from this batch
+      for _, uid in ipairs(granted) do
+        local rollback_ok, removed =
+          pcall(Pets.delete_owned_pet, pid, uid)
+
+        if not rollback_ok or not removed then
+          print("[teams] Pet rollback failed:", uid)
+        end
+      end
+
+      print("[teams] Failed to grant pet:", id)
+      Net.message_player(pid, "Couldn't grant pet rewards.")
+      return false
+    end
+
+    local pretty = entry.label or id:gsub("^pet_", "")
+    pretty = pretty:gsub("^%l", string.upper)
+
+    messages[#messages + 1] =
+      ("Got virus pet: %s x%d!"):format(pretty, qty)
+  end
+
+  -- Notify the player after the grants succeed
+  if spec.pet_pool and #spec.pet_pool > 0 then
+    Net.message_player(pid,
+      "Got " .. (spec.pet_pack_name or "Virus Pet Gift") .. "!")
+  end
+
+  for _, message in ipairs(messages) do
+    Net.message_player(pid, message)
+
+    if Net.play_sound_for_player then
+      pcall(Net.play_sound_for_player, pid,
+        "/server/assets/ezlibs-assets/sfx/item_get.ogg")
+    end
+  end
+
+  return true
+end
+
 -- Grants money, inline items, card pack(s), fixed decor, and decor pack(s)
 local function _grant_reward(pid, spec)
-  if not spec then return end
+  if not spec then return true end
+
+  -- Grant virus pets before processing other rewards
+  if not _grant_pet_rewards(pid, spec) then
+    return false
+  end
 
   -- Money with explicit message
   if spec.money and spec.money ~= 0 then
@@ -698,6 +818,8 @@ local function _grant_reward(pid, spec)
       end
     end
   end
+
+  return true
 end
 
 local function _now() return os.time() end
@@ -1477,15 +1599,20 @@ local function _handle_team_action(pid, post_id)
     for _, evt in ipairs(active) do
       if not claimed[evt.id] then
         Net.message_player(pid, "Event: "..(evt.name or "Special event"))
-        local spec = evt.rewards or {}
-        if spec.pack_pool and not spec.pack_name then
-          spec = { pack_name = (evt.name or "Event").." Pack",
-                   pack_rolls = spec.pack_rolls or 1,
-                   pack_pool  = spec.pack_pool }
+        local spec = {}
+
+        for k, v in pairs(evt.rewards or {}) do
+          spec[k] = v
         end
-        _grant_reward(pid, spec)
-        claimed[evt.id] = true
-        gave_any = true
+
+        if spec.pack_pool and not spec.pack_name then
+          spec.pack_name = (evt.name or "Event").." Pack"
+        end
+
+        if _grant_reward(pid, spec) then
+          claimed[evt.id] = true
+          gave_any = true
+        end
       end
     end
 
@@ -1542,9 +1669,10 @@ local function _handle_team_action(pid, post_id)
       if prev.winner ~= 0 and my_team == prev.winner then
         if my_gp >= min_win then
           Net.message_player(pid, "Your team won last month!")
-          _grant_reward(pid, rset.team_win)
-          flags.team = true
-          gave_any = true
+          if _grant_reward(pid, rset.team_win) then
+            flags.team = true
+            gave_any = true
+          end
         else
           Net.message_player(pid, "Your team won, but you only had "..my_gp.." GP (need "..min_win..").")
         end
@@ -1555,9 +1683,10 @@ local function _handle_team_action(pid, post_id)
     if not flags.losing then
       if prev.winner ~= 0 and my_team ~= prev.winner and my_gp >= min_con then
         Net.message_player(pid, "Your team lost last month. Consolation reward:")
-        _grant_reward(pid, rset.losing_team)
-        flags.losing = true
-        gave_any = true
+        if _grant_reward(pid, rset.losing_team) then
+          flags.losing = true
+          gave_any = true
+        end
       end
     end
 
@@ -1567,9 +1696,10 @@ local function _handle_team_action(pid, post_id)
       local me  = helpers.get_safe_player_secret(pid)
       if top and top.secret == me then
         Net.message_player(pid, "You were the highest scorer from your team last month!")
-        _grant_reward(pid, rset.top_player)
-        flags.top = true
-        gave_any = true
+        if _grant_reward(pid, rset.top_player) then
+          flags.top = true
+          gave_any = true
+        end
       end
     end
 

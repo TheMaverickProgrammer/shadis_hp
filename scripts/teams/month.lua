@@ -262,6 +262,21 @@ Month.EVENTS = {
      },
    }
   },
+  {
+    id = "Christmas-2026",
+    name = "Christmas 2026 Gift",
+    start = "2026-12-10",
+    ["end"] = "2026-12-26",
+    rewards = {
+      pets = {
+        {
+          id = "pet_santamettaur",
+          qty = 1,
+          label = "Santa Mettaur"
+        },
+      },
+    },
+  },
 }
 
 -- ===== Utilities =====
@@ -301,6 +316,38 @@ local function _merge_bucket(base, over)
     for _, d in ipairs(over.decor) do
       table.insert(base.decor, _deepcopy(d))
     end
+  end
+
+  -- Merge guaranteed virus pet rewards
+  if over.pets then
+    base.pets = base.pets or {}
+
+    for _, p in ipairs(over.pets) do
+      table.insert(base.pets, _deepcopy(p))
+    end
+  end
+
+  -- Merge randomized virus pet rewards
+  if over.pet_pool or over.pet_rolls then
+    local base_rolls = tonumber(base.pet_rolls)
+      or ((base.pet_pool and #base.pet_pool > 0) and 1 or 0)
+
+    local extra_rolls = tonumber(over.pet_rolls)
+      or ((over.pet_pool and #over.pet_pool > 0) and 1 or 0)
+
+    base.pet_rolls = base_rolls + extra_rolls
+
+    if over.pet_pool then
+      base.pet_pool = base.pet_pool or {}
+
+      for _, p in ipairs(over.pet_pool) do
+        table.insert(base.pet_pool, _deepcopy(p))
+      end
+    end
+  end
+
+  if over.pet_pack_name then
+    base.pet_pack_name = over.pet_pack_name
   end
 
   -- Merge cosmetics (cosmetic rewards)
